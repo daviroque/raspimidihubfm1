@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111318">
+<title>M-VAVE Hub</title>
+<style>
+:root{color-scheme:dark;--bg:#111318;--panel:#1b1f27;--line:#303744;--muted:#9ba6b5;--text:#f2f5f8;--accent:#c7f36b;--danger:#ff7777}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:20px;display:grid;gap:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:1.35rem;letter-spacing:.08em;margin:0}h2{font-size:1rem;margin:0 0 12px}
+small,.muted{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.eyebrow{font-size:.72rem;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
+.tempo{display:flex;align-items:baseline;gap:10px;margin:12px 0}
+#bpm{font-size:clamp(3.8rem,16vw,6rem);font-weight:750;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.06em}
+.controls{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+button{border:1px solid var(--line);border-radius:12px;padding:13px 10px;background:#252b35;color:var(--text);font:inherit;font-weight:650;cursor:pointer;min-height:48px}
+button:active{transform:translateY(1px)}button.primary{background:var(--accent);color:#15190e;border-color:var(--accent)}button.stop{border-color:#7d4242;color:#ffaaaa}
+button:disabled{opacity:.45;cursor:not-allowed}
+.transport{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+input[type=range]{width:100%;accent-color:var(--accent);margin:16px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}.pill{font-size:.75rem;padding:4px 8px;border-radius:99px;background:#2b3340;color:#cbd5e1}
+.pill.ok{color:#d9f99d;background:#354321}.pill.warn{color:#ffd68a;background:#49391f}
+.notice{font-size:.9rem;line-height:1.5;color:var(--muted);background:#222832;border-radius:10px;padding:12px}
+#message{min-height:1.3em;color:var(--muted);font-size:.88rem}
+@media(max-width:480px){main{padding:12px}.panel{padding:14px}.controls{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="eyebrow">Standalone MIDI utility</div><h1>M-VAVE HUB</h1></div><span class="pill" id="serverState">conectando…</span></header>
+<section class="panel">
+  <div class="eyebrow">Master clock · 24 PPQN</div>
+  <div class="tempo"><span id="bpm">120</span><span class="muted">BPM</span></div>
+  <input id="tempo" type="range" min="20" max="300" value="120" aria-label="BPM">
+  <div class="controls">
+    <button id="minus">− 1</button><button id="plus">+ 1</button><button id="half">½</button><button id="double">×2</button>
+  </div>
+  <div class="transport"><button id="start" class="primary">▶ START</button><button id="stop" class="stop">■ STOP</button></div>
+  <p id="message">Carregando estado do hub…</p>
+</section>
+<section class="panel">
+  <div class="row"><h2>Dispositivos MIDI</h2><button id="refresh" style="min-height:36px;padding:6px 12px">Atualizar</button></div>
+  <div id="devices"><p class="muted">Aguardando leitura das portas…</p></div>
+  <div class="notice" style="margin-top:12px">O clock é gerado pelo plugin Master Clock do RaspiMIDIHub. Depois de criar o clock, conecte a saída MIDI do plugin às entradas dos FM-1 na matriz de roteamento. Esta página não altera suas conexões existentes.</div>
+</section>
+<section class="panel">
+  <div class="eyebrow">Firmware manager · fase 0</div>
+  <h2 style="margin-top:8px">Inventário USB</h2>
+  <p class="muted">Nesta versão, apenas identificamos os dispositivos. Nenhum firmware é gravado ou modificado.</p>
+  <div id="usbInventory"><p class="muted">Aguardando inventário…</p></div>
+  <div class="notice" style="margin-top:12px">A atualização de firmware será habilitada somente depois de confirmar o protocolo de bootloader e o método de recuperação de cada modelo.</div>
+</section>
+<footer class="muted" style="font-size:.8rem;text-align:center;padding:4px 0">M-VAVE Hub prototype · executado localmente no RaspiMIDIHub</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let bpm=120, instanceId=null, running=false;
+async function api(path,opts={}) {
+  const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});
+  const raw=await r.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{}
+  if(!r.ok)throw new Error(data.error||data.message||raw||('HTTP '+r.status));
+  return data;
+}
+function setBpm(v){bpm=Math.max(20,Math.min(300,Math.round(v)));$('bpm').textContent=bpm;$('tempo').value=bpm}
+async function patch(params){if(!instanceId)throw new Error('Crie o Master Clock primeiro.');await api('/api/plugins/instances/'+encodeURIComponent(instanceId),{method:'PATCH',body:JSON.stringify({params})})}
+async function loadClock(){
+  const rows=await api('/api/plugins/instances');
+  let inst=rows.find(x=>x.type==='master_clock');
+  if(!inst){$('message').textContent='Master Clock ainda não criado. O primeiro ajuste criará uma instância.';return}
+  instanceId=inst.id;
+  $('message').textContent='Master Clock disponível: '+(inst.name||'Master Clock')+'.';
+  try{
+    const detail=await api('/api/plugins/instances/'+encodeURIComponent(instanceId));
+    const params=detail.params||detail.plugin?.params||{};
+    if(params.bpm!=null)setBpm(params.bpm);
+  }catch{}
+}
+async function ensureClock(){
+  if(instanceId)return;
+  const data=await api('/api/plugins/instances',{method:'POST',body:JSON.stringify({type:'master_clock',name:'M-VAVE Master Clock'})});
+  instanceId=data.id;
+  if(!instanceId){const rows=await api('/api/plugins/instances');const inst=rows.find(x=>x.type==='master_clock');instanceId=inst?.id}
+  if(!instanceId)throw new Error('O servidor não retornou o ID da instância.');
+}
+async function setTransport(value){
+  await ensureClock();
+  await patch({bpm,play:value});
+  running=value;
+  $('message').textContent=value?'Transport START enviado. O clock está sendo gerado.':'Transport STOP enviado.';
+}
+async function refreshDevices(){
+  const rows=await api('/api/devices');
+  const host=rows.filter(d=>d.online);
+  $('devices').innerHTML=host.length?host.map(d=>{
+    const ports=(d.ports||[]).map(p=>p.name+(p.is_output?' · OUT':'')+(p.is_input?' · IN':'')).join(', ');
+    return '<div class="row"><div><strong>'+esc(d.name)+'</strong><br><small>'+esc(ports||'sem portas')+'</small></div><span class="pill '+(d.is_plugin?'':'ok')+'">'+(d.is_plugin?'plugin':'online')+'</span></div>';
+  }).join(''):'<p class="muted">Nenhum dispositivo MIDI online.</p>';
+  const candidates=host.filter(d=>/m-vave|fm-?1|smk|smc/i.test(d.name+' '+d.default_name));
+  $('usbInventory').innerHTML=candidates.length?candidates.map(d=>'<div class="row"><div><strong>'+esc(d.name)+'</strong><br><small>VID '+esc(d.vid||'—')+' · PID '+esc(d.pid||'—')+' · USB '+esc(d.usb_path||'—')+'</small></div><span class="pill ok">detectado</span></div>').join(''):'<p class="muted">Nenhum dispositivo reconhecido pelo filtro M-VAVE. Veja a lista MIDI acima; alguns aparelhos podem aparecer com outro nome.</p>';
+}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function action(fn){try{$('serverState').textContent='ocupado';await fn();$('serverState').textContent='conectado'}catch(e){$('serverState').textContent='erro';$('message').textContent=e.message}}
+$('tempo').addEventListener('input',e=>{setBpm(e.target.value);if(instanceId)action(()=>patch({bpm}))});
+$('minus').onclick=()=>action(async()=>{setBpm(bpm-1);if(instanceId)await patch({bpm})});
+$('plus').onclick=()=>action(async()=>{setBpm(bpm+1);if(instanceId)await patch({bpm})});
+$('half').onclick=()=>action(async()=>{setBpm(Math.round(bpm/2));if(instanceId)await patch({bpm})});
+$('double').onclick=()=>action(async()=>{setBpm(bpm*2);if(instanceId)await patch({bpm})});
+$('start').onclick=()=>action(()=>setTransport(true));
+$('stop').onclick=()=>action(()=>setTransport(false));
+$('refresh').onclick=()=>action(refreshDevices);
+(async()=>{try{await loadClock();await refreshDevices();$('serverState').textContent='conectado'}catch(e){$('serverState').textContent='sem conexão';$('message').textContent=e.message}})();
+</script>
+</body>
+</html>
