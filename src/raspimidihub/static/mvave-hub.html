@@ -76,7 +76,7 @@ async function loadClock(){
   try{
     const detail=await api('/api/plugins/instances/'+encodeURIComponent(instanceId));
     const params=detail.params||detail.plugin?.params||{};
-    if(params.bpm!=null)setBpm(params.bpm);
+    if(params.bpm!=null)setBpm(params.bpm);\n    running=!!params.play;
   }catch{}
 }
 async function ensureClock(){
@@ -104,7 +104,7 @@ async function refreshDevices(){
 }
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function action(fn){try{$('serverState').textContent='ocupado';await fn();$('serverState').textContent='conectado'}catch(e){$('serverState').textContent='erro';$('message').textContent=e.message}}
-$('tempo').addEventListener('input',e=>{setBpm(e.target.value);if(instanceId)action(()=>patch({bpm}))});
+$('tempo').addEventListener('input',e=>setBpm(e.target.value));\n$('tempo').addEventListener('change',()=>{if(instanceId)action(()=>patch({bpm}))});
 $('minus').onclick=()=>action(async()=>{setBpm(bpm-1);if(instanceId)await patch({bpm})});
 $('plus').onclick=()=>action(async()=>{setBpm(bpm+1);if(instanceId)await patch({bpm})});
 $('half').onclick=()=>action(async()=>{setBpm(Math.round(bpm/2));if(instanceId)await patch({bpm})});
